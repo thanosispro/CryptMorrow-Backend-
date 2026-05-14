@@ -1,0 +1,16 @@
+Pricing
+Half Membership
+Weekly : 250$ , features: ()
+2-Weeks : 500$
+3-weeks: 1000$
+Monthly: 2000$
+
+
+Full Membership
+Weekly: 500$
+2-Weeks: 1000$
+3-Weeks: 2000$
+Monthly: 4000$
+
+HalfMembership Features: (Daily- 10 prediction, 10 training and CryptoData fetching limit : 2000)
+Full Membership Features: (Daily- 30 prediction, 15 training and CryptoData fetching limit : 5000)
