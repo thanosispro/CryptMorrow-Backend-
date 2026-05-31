@@ -42,3 +42,4 @@ tqdm
 typer
 typing_extensions
 urllib3
+ccxt

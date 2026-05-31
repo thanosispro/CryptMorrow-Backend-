@@ -1,7 +1,6 @@
 from django.http import JsonResponse
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
-import urllib.request
 import json
 import pandas as pd
 import numpy as np
@@ -9,7 +8,6 @@ from rest_framework.views import APIView
 from rest_framework.permissions import AllowAny
 from api.models import TrainedModel
 from django.utils import timezone
-import time
 from api.serializers import TrainedModelSerializer
 
 @api_view(['POST'])
@@ -29,49 +27,47 @@ def get_market_data(request):
     if limit > max_limit:
         return JsonResponse({'error': f'Limit exceeded for {m_type}. Max allowed is {max_limit}.'}, status=403)
 
-    # We fetch a bit extra to ensure indicators (RSI/MACD) have enough lead-in data
-    target_count = limit + 50
-    all_raw_data = []
-    latest_timestamp = None
+    from tvDatafeed import TvDatafeed, Interval
+    
+    # Map timeframes to tvDatafeed Interval constants
+    tf_map = {
+        'histominute': Interval.in_1_minute,
+        'histohour': Interval.in_1_hour,
+        '1h': Interval.in_1_hour,
+        '2h': Interval.in_2_hour,
+        '3h': Interval.in_3_hour,
+        '4h': Interval.in_4_hour,
+        'histoday': Interval.in_daily,
+        'daily': Interval.in_daily,
+        'weekly': Interval.in_weekly
+    }
+    
+    tv_interval = tf_map.get(timeframe, Interval.in_daily)
+    tv = TvDatafeed()
+    symbol = f"{coin}USDT"
+    
+    # We fetch extra to ensure indicators (RSI/MACD) have enough lead-in data
+    fetch_limit = limit + 50
     
     try:
-        # --- Pagination Loop ---
-        while len(all_raw_data) < target_count:
-            # Determine how many to fetch in this specific hit (max 2000)
-            remaining = target_count - len(all_raw_data)
-            batch_size = min(remaining, 2000)
-            
-            url = f"https://min-api.cryptocompare.com/data/v2/{timeframe}?fsym={coin}&tsym=USD&limit={batch_size}"
-            
-            # If this isn't the first fetch, look further back in time
-            if latest_timestamp:
-                url += f"&toTs={latest_timestamp}"
+        # Fetch data using tvDatafeed
+        df = tv.get_hist(
+            symbol=symbol,
+            exchange='BINANCE',
+            interval=tv_interval,
+            n_bars=fetch_limit
+        )
+        
+        if df is None or df.empty:
+            return JsonResponse({'error': f'No data received for {symbol} on BINANCE.'}, status=404)
 
-            req = urllib.request.Request(url)
-            with urllib.request.urlopen(req) as response:
-                res_json = json.loads(response.read().decode())
-                
-                if res_json.get('Response') != 'Success':
-                    break # Break loop if API fails
-                
-                batch_data = res_json['Data']['Data']
-                if not batch_data:
-                    break
-                
-                # Update the timestamp to the earliest record in this batch 
-                # (minus 1 to avoid duplicating the same candle in the next loop)
-                latest_timestamp = batch_data[0]['time']
-                
-                # Prepend data since we are moving backward in time
-                all_raw_data = batch_data + all_raw_data
-                
-            # Small safety sleep to avoid rate limiting during the loop
-            if len(all_raw_data) < target_count:
-                time.sleep(0.1)
+        # Convert index (datetime) to 'time' column in seconds
+        df['time'] = df.index.view('int64') // 10**9
+        
+        # Ensure column names are lowercase as expected by indicator logic
+        df.columns = [col.lower() for col in df.columns]
 
         # --- Data Processing ---
-        df = pd.DataFrame(all_raw_data)
-        
         # 1. Indicators (RSI, MACD, BB)
         # RSI
         delta = df['close'].diff()
@@ -107,7 +103,7 @@ def get_market_data(request):
         
         # Replace 0 or NaN with None (JSON null) and drop rows where indicators failed
         df = df.replace({np.nan: None, 0: None}).dropna(subset=['rsi'])
-        print("df", df.tail())
+        
         return JsonResponse({
             'status': 'success',
             'coin': coin,
@@ -117,7 +113,7 @@ def get_market_data(request):
         })
 
     except Exception as e:
-        return JsonResponse({'error': str(e)}, status=500)
+        return JsonResponse({'error': f'tvDatafeed Error: {str(e)}'}, status=500)
 
 
 
