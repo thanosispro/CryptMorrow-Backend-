@@ -10,7 +10,7 @@ urlpatterns = [
     path('auth/me/', views.get_user_profile, name='get_user_profile'),
     path('auth/token/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
     path('auth/update_username/', views.update_username, name='update_username'),
-    path('market-data/', market_view.get_market_data, name='get_market_data'),
+    path('market/is_auth_to_market_data/', market_view.is_auth_to_market_data, name='is_auth_to_market_data'),
     
     # Training Routes
     path('training/insert-trained/', training_views.insert_trained_model, name='insert_trained'),
